@@ -9,6 +9,7 @@ using Abc.Zebus.Directory.Messages;
 using Abc.Zebus.Directory.Storage;
 using Abc.Zebus.Testing;
 using Abc.Zebus.Testing.Extensions;
+using Abc.Zebus.Transport;
 using Abc.Zebus.Util;
 using Moq;
 using NUnit.Framework;
@@ -33,6 +34,7 @@ namespace Abc.Zebus.Directory.Tests.DeadPeerDetection
         private Mock<IPeerRepository> _peerRepositoryMock;
         private TestBus _bus;
         private DeadPeerDetector _detector;
+        private Mock<ITransport> _transportMock;
         private Mock<IDirectoryConfiguration> _configurationMock;
         private PeerDescriptor _persistencePeer;
         private PeerDescriptor _directoryPeer;
@@ -77,7 +79,8 @@ namespace Abc.Zebus.Directory.Tests.DeadPeerDetection
             _configurationMock.As<IDirectoryConfiguration>().SetupGet(conf => conf.PeerPingInterval).Returns(_pingInterval);
             _configurationMock.As<IDirectoryConfiguration>().SetupGet(conf => conf.WildcardsForPeersNotToDecommissionOnTimeout).Returns(() => _peersNotToDecommission);
 
-            _detector = new DeadPeerDetector(_bus, _peerRepositoryMock.Object, _configurationMock.Object);
+            _transportMock = new Mock<ITransport>();
+            _detector = new DeadPeerDetector(_bus, _peerRepositoryMock.Object, _configurationMock.Object, _transportMock.Object);
             _detector.TaskScheduler = new CurrentThreadTaskScheduler();
 
             _bus.HandlerExecutor = new HangOnThrowHandlerExecutor();
@@ -105,6 +108,21 @@ namespace Abc.Zebus.Directory.Tests.DeadPeerDetection
             _detector.DetectDeadPeers();
 
             _detector.KnownPeerIds.ShouldBeEquivalentTo(new[] { _persistentAlivePeer.PeerId });
+        }
+
+        [Test]
+        public void should_queue_a_disconnect_for_a_peer_removed_from_the_repository()
+        {
+            SetupPeerRepository(_transientAlivePeer0, _persistentAlivePeer);
+            // Populate the detector with the peer before removing it from the repository.
+            _detector.DetectDeadPeers();
+
+            SetupPeerRepository(_persistentAlivePeer);
+
+            _detector.DetectDeadPeers();
+
+            _transportMock.Verify(transport => transport.OnPeerUpdated(_transientAlivePeer0.PeerId, PeerUpdateAction.Decommissioned), Times.Once);
+            _transportMock.VerifyNoOtherCalls();
         }
 
         [Test]
