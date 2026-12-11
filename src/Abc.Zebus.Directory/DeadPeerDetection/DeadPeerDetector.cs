@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Abc.Zebus.Directory.Configuration;
 using Abc.Zebus.Directory.Messages;
 using Abc.Zebus.Directory.Storage;
+using Abc.Zebus.Transport;
 using Abc.Zebus.Util;
 using Abc.Zebus.Util.Extensions;
 using Microsoft.Extensions.Logging;
@@ -20,15 +21,17 @@ namespace Abc.Zebus.Directory.DeadPeerDetection
         private static readonly ILogger _logger = ZebusLogManager.GetLogger(typeof(DeadPeerDetector));
         private readonly Dictionary<PeerId, DeadPeerDetectorEntry> _peerEntries = new Dictionary<PeerId, DeadPeerDetectorEntry>();
         private readonly IBus _bus;
+        private readonly ITransport _transport;
         private readonly IPeerRepository _peerRepository;
         private readonly IDirectoryConfiguration _configuration;
         private readonly TimeSpan _detectionPeriod = 5.Seconds();
         private Thread? _detectionThread;
         private bool _isRunning;
 
-        public DeadPeerDetector(IBus bus, IPeerRepository peerRepository, IDirectoryConfiguration configuration)
+        public DeadPeerDetector(IBus bus, IPeerRepository peerRepository, IDirectoryConfiguration configuration, ITransport transport)
         {
             _bus = bus;
+            _transport = transport;
             _peerRepository = peerRepository;
             _configuration = configuration;
 
@@ -224,6 +227,7 @@ namespace Abc.Zebus.Directory.DeadPeerDetection
 
             foreach (var peerId in unknownPeerIds)
             {
+                _transport.OnPeerUpdated(peerId, PeerUpdateAction.Decommissioned);
                 _peerEntries[peerId].Dispose();
                 _peerEntries.Remove(peerId);
             }
